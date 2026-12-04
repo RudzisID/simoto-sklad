@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.11.2",
+    "date": "2026-12-04",
+    "changes": [
+      "1 file changed, 2 insertions(+)"
+    ]
+  },
+  {
     "version": "1.11.1",
     "date": "2026-12-04",
     "changes": [
@@ -235,13 +242,6 @@
     "date": "2026-06-18",
     "changes": [
       "3 files changed, 150 insertions(+), 87 deletions(-)"
-    ]
-  },
-  {
-    "version": "1.8.17",
-    "date": "2026-06-18",
-    "changes": [
-      "4 files changed, 314 insertions(+), 191 deletions(-)"
     ]
   }
 ]
