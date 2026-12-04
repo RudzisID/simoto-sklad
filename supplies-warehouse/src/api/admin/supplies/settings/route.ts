@@ -14,8 +14,10 @@
 
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { getConfiguredTenantId } from "../../../../lib/tenant-context"
+import { requireUserId } from "../../../utils/require-user"
 
 export async function GET(req: MedusaRequest, res: MedusaResponse): Promise<void> {
+  if (!requireUserId(req, res)) return
   const tenantId = getConfiguredTenantId()
   const service = req.scope.resolve("suppliesWarehouse") as any
 
@@ -39,12 +41,14 @@ export async function GET(req: MedusaRequest, res: MedusaResponse): Promise<void
           is_active: ozon.is_active,
           cache_ttl_minutes: ozon.cache_ttl_minutes,
           sync_enabled: ozon.sync_enabled,
+          performance_enabled: ozon.performance_enabled,
         }
       : { configured: false },
   })
 }
 
 export async function POST(req: MedusaRequest, res: MedusaResponse): Promise<void> {
+  if (!requireUserId(req, res)) return
   const tenantId = getConfiguredTenantId()
   const service = req.scope.resolve("suppliesWarehouse") as any
   const body = (req.body ?? {}) as {

@@ -9,10 +9,14 @@
 
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { getConfiguredTenantId } from "../../../../lib/tenant-context"
+import { requireUserId } from "../../../utils/require-user"
 
 export async function POST(req: MedusaRequest, res: MedusaResponse): Promise<void> {
   const tenantId = getConfiguredTenantId()
   const service = req.scope.resolve("suppliesWarehouse") as any
+
+  const userId = requireUserId(req, res)
+  if (!userId) return
 
   const body = (req.body ?? {}) as {
     store_id?: string
@@ -28,7 +32,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse): Promise<voi
       marketplaces: body.marketplaces,
       dateFrom: body.date_from,
       dateTo: body.date_to,
-    })
+    }, userId)
     .catch((err: Error) => {
       console.error("[supplies-warehouse] scan failed:", err.message)
     })

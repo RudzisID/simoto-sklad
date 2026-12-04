@@ -8,8 +8,10 @@
 
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { getConfiguredTenantId } from "../../../../lib/tenant-context"
+import { requireUserId } from "../../../utils/require-user"
 
 export async function GET(req: MedusaRequest, res: MedusaResponse): Promise<void> {
+  if (!requireUserId(req, res)) return
   const tenantId = getConfiguredTenantId()
   const service = req.scope.resolve("suppliesWarehouse") as any
 
@@ -18,6 +20,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse): Promise<void
 }
 
 export async function POST(req: MedusaRequest, res: MedusaResponse): Promise<void> {
+  if (!requireUserId(req, res)) return
   const tenantId = getConfiguredTenantId()
   const service = req.scope.resolve("suppliesWarehouse") as any
   const body = (req.body ?? {}) as { cancel?: boolean }

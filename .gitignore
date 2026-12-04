@@ -21,7 +21,8 @@ tmp/
 .prettierrc
 AGENTS.md
 CHANGELOG.md
-test/
+test/*
+!test/ozon-report-map.test.js
 
 # API Documentation (external libraries)
 .opencode/api-docs/

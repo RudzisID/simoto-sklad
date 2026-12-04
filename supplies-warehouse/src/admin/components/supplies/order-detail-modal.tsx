@@ -1,23 +1,23 @@
 /**
  * @file order-detail-modal.tsx
- * Модальное окно деталей заказа.
+ * Модальное окно деталей заказа поставки (стиль Medusa admin).
  *
- * Информация о заказе, позиции, история.
- * Кнопки действий (отгрузить/оплатить/вернуть/отменить).
+ * Основная информация, позиции, кнопки действий.
  *
  * @module supplies-warehouse/admin/components/supplies/order-detail-modal
  */
 
-import React, { useState } from "react"
+import React from "react"
 import { MarketplaceBadge } from "./marketplace-badge"
 import { formatRubles, formatDateTime } from "./helpers"
 import { useOrderDetail } from "./use-supplies-polling"
-import type { SuppliesOrder } from "./types"
+
+export type OrderAction = "demand" | "payment" | "return" | "cancel"
 
 interface OrderDetailModalProps {
   orderId: string | null
   onClose: () => void
-  onAction: (orderId: string, action: string) => void
+  onAction: (orderId: string, action: OrderAction) => void
 }
 
 /**
@@ -30,40 +30,37 @@ export function OrderDetailModal({ orderId, onClose, onAction }: OrderDetailModa
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
-      {/* Overlay */}
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/60" onClick={onClose} />
 
-      {/* Dialog */}
-      <div className="relative bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+      <div className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-[rgb(var(--sf-border)/0.1)] bg-[rgb(var(--sf-panel-solid))] shadow-2xl">
         {/* Header */}
-        <div className="sticky top-0 bg-white border-b border-zinc-200 px-6 py-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">
-            Заказ {order?.shipment_number ?? "..."}
+        <div className="sticky top-0 flex items-center justify-between border-b border-[rgb(var(--sf-border)/0.08)] bg-[rgb(var(--sf-panel-solid))] px-5 py-3">
+          <h2 className="text-base font-semibold text-[rgb(var(--sf-fg))]">
+            Заказ {order?.shipment_number ?? "…"}
           </h2>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 rounded hover:bg-zinc-100 text-zinc-500"
+            className="rounded-md p-1 text-[rgb(var(--sf-muted))] hover:bg-[rgb(var(--sf-panel)/0.08)]"
           >
             ✕
           </button>
         </div>
 
-        {/* Body */}
-        <div className="px-6 py-4">
+        <div className="px-5 py-4">
           {isLoading && (
-            <div className="text-center text-zinc-500 py-8">Загрузка...</div>
+            <div className="py-8 text-center text-[rgb(var(--sf-muted))]">Загрузка…</div>
           )}
 
           {error && (
-            <div className="text-center text-red-600 py-8">
+            <div className="py-8 text-center text-[rgb(var(--sf-rose-fg))]">
               Ошибка: {(error as Error).message}
             </div>
           )}
 
           {order && (
             <>
-              {/* Основная информация */}
-              <div className="grid grid-cols-2 gap-4 mb-6">
+              <div className="mb-5 grid grid-cols-2 gap-4">
                 <InfoRow label="Заказ МС" value={order.ms_order_name} />
                 <InfoRow label="Сумма" value={formatRubles(order.order_sum)} />
                 <InfoRow label="Оплачено" value={formatRubles(order.paid_sum)} />
@@ -73,72 +70,75 @@ export function OrderDetailModal({ orderId, onClose, onAction }: OrderDetailModa
                   label="Площадка"
                   value={<MarketplaceBadge marketplace={order.marketplace} />}
                 />
+                <InfoRow label="Склад" value={order.store_name} />
                 <InfoRow label="Дата" value={formatDateTime(order.ms_order_moment)} />
-                <InfoRow
-                  label="Проверен"
-                  value={formatDateTime(order.last_checked_at)}
-                />
+                <InfoRow label="Проверен" value={formatDateTime(order.last_checked_at)} />
               </div>
 
-              {/* Позиции */}
-              <h3 className="font-medium mb-2">Позиции</h3>
-              <div className="border border-zinc-200 rounded-md overflow-hidden mb-6">
-                <table className="w-full text-sm">
-                  <thead className="bg-zinc-50 border-b border-zinc-200">
+              <h3 className="mb-2 text-sm font-medium text-[rgb(var(--sf-fg))]">Позиции</h3>
+              <div className="mb-5 overflow-hidden rounded-lg border border-[rgb(var(--sf-border)/0.08)]">
+                <table className="w-full text-[13px]">
+                  <thead className="bg-[rgb(var(--sf-header-bg))] text-[11px] uppercase tracking-wide text-[rgb(var(--sf-muted))]">
                     <tr>
-                      <th className="text-left px-3 py-2">OEM</th>
-                      <th className="text-left px-3 py-2">Наименование</th>
-                      <th className="text-right px-3 py-2">Кол-во</th>
-                      <th className="text-right px-3 py-2">Цена</th>
+                      <th className="px-3 py-2 text-left font-medium">OEM</th>
+                      <th className="px-3 py-2 text-left font-medium">Наименование</th>
+                      <th className="px-3 py-2 text-right font-medium">Кол-во</th>
+                      <th className="px-3 py-2 text-right font-medium">Цена</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {order.positions?.map((pos, idx) => (
-                      <tr key={idx} className="border-b border-zinc-100 last:border-0">
+                    {(order.positions ?? []).map((pos, idx) => (
+                      <tr
+                        key={idx}
+                        className="border-t border-[rgb(var(--sf-border)/0.06)] text-[rgb(var(--sf-fg-secondary))]"
+                      >
                         <td className="px-3 py-2 font-mono">{pos.code}</td>
                         <td className="px-3 py-2">{pos.name}</td>
-                        <td className="px-3 py-2 text-right">{pos.quantity}</td>
-                        <td className="px-3 py-2 text-right">{formatRubles(pos.price)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{pos.quantity}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {formatRubles(pos.price)}
+                        </td>
                       </tr>
                     ))}
+                    {(!order.positions || order.positions.length === 0) && (
+                      <tr>
+                        <td
+                          colSpan={4}
+                          className="px-3 py-4 text-center text-[rgb(var(--sf-muted))]"
+                        >
+                          Позиции не загружены
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
 
-              {/* Кнопки действий */}
-              <div className="flex gap-2">
-                {order.can_demand && (
-                  <button
-                    onClick={() => onAction(order.id, "demand")}
-                    className="px-4 py-2 rounded-md bg-sky-600 text-white text-sm hover:bg-sky-700"
-                  >
-                    📦 Отгрузить
-                  </button>
-                )}
-                {order.can_payment && (
-                  <button
-                    onClick={() => onAction(order.id, "payment")}
-                    className="px-4 py-2 rounded-md bg-violet-600 text-white text-sm hover:bg-violet-700"
-                  >
-                    💰 Оплатить
-                  </button>
-                )}
-                {order.can_return && (
-                  <button
-                    onClick={() => onAction(order.id, "return")}
-                    className="px-4 py-2 rounded-md bg-orange-600 text-white text-sm hover:bg-orange-700"
-                  >
-                    ↩️ Вернуть
-                  </button>
-                )}
-                {order.can_cancel && (
-                  <button
-                    onClick={() => onAction(order.id, "cancel")}
-                    className="px-4 py-2 rounded-md border border-red-300 text-red-600 text-sm hover:bg-red-50"
-                  >
-                    ✕ Отменить
-                  </button>
-                )}
+              <div className="flex flex-wrap gap-2">
+                <ActionButton
+                  label="📦 Отгрузить"
+                  enabled={order.can_demand}
+                  onClick={() => onAction(order.id, "demand")}
+                  tone="sky"
+                />
+                <ActionButton
+                  label="💰 Оплатить"
+                  enabled={order.can_payment}
+                  onClick={() => onAction(order.id, "payment")}
+                  tone="emerald"
+                />
+                <ActionButton
+                  label="↩️ Вернуть"
+                  enabled={order.can_return}
+                  onClick={() => onAction(order.id, "return")}
+                  tone="amber"
+                />
+                <ActionButton
+                  label="✕ Отменить"
+                  enabled={order.can_cancel}
+                  onClick={() => onAction(order.id, "cancel")}
+                  tone="rose"
+                />
               </div>
             </>
           )}
@@ -148,16 +148,51 @@ export function OrderDetailModal({ orderId, onClose, onAction }: OrderDetailModa
   )
 }
 
-/**
- * Строка информационной таблицы.
- */
+/** Строка информации. */
 function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div>
-      <div className="text-xs text-zinc-500 mb-0.5">{label}</div>
-      <div className="text-sm text-zinc-900">
-        {value && value !== "—" ? value : <span className="text-zinc-400">—</span>}
+      <div className="mb-0.5 text-[11px] uppercase tracking-wide text-[rgb(var(--sf-muted))]">
+        {label}
+      </div>
+      <div className="text-[13px] text-[rgb(var(--sf-fg))]">
+        {value && value !== "—" ? value : <span className="text-[rgb(var(--sf-muted)/0.6)]">—</span>}
       </div>
     </div>
+  )
+}
+
+/** Кнопка действия в модале. */
+function ActionButton({
+  label,
+  enabled,
+  onClick,
+  tone,
+}: {
+  label: string
+  enabled: boolean
+  onClick: () => void
+  tone: "sky" | "emerald" | "amber" | "rose"
+}) {
+  if (!enabled) return null
+  const tones: Record<string, string> = {
+    sky: "text-[rgb(var(--sf-tag-sky))] border-[rgba(125,211,252,0.3)] bg-[rgba(125,211,252,0.1)]",
+    emerald:
+      "text-[rgb(var(--sf-emerald-fg))] border-[rgba(52,211,153,0.3)] bg-[rgba(52,211,153,0.1)]",
+    amber:
+      "text-[rgb(var(--sf-amber-fg))] border-[rgba(251,191,36,0.3)] bg-[rgba(251,191,36,0.1)]",
+    rose: "text-[rgb(var(--sf-rose-fg))] border-[rgba(251,113,133,0.3)] bg-[rgba(251,113,133,0.1)]",
+  }
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={
+        "rounded-lg border px-3 py-1.5 text-[13px] font-medium hover:brightness-125 " +
+        tones[tone]
+      }
+    >
+      {label}
+    </button>
   )
 }

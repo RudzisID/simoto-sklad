@@ -21,15 +21,16 @@ interface MarketplaceBadgeProps {
 const CONFIG: Record<Marketplace, { label: string; className: string }> = {
   wb: {
     label: "WB",
-    className: "bg-violet-100 text-violet-800 border-violet-200",
+    className: "bg-[rgba(111,1,251,0.16)] text-[#c084fc] border-[rgba(111,1,251,0.38)]",
   },
   ozon: {
     label: "Ozon",
-    className: "bg-blue-100 text-blue-800 border-blue-200",
+    className: "bg-[rgba(0,91,255,0.16)] text-[#7dd3fc] border-[rgba(0,91,255,0.38)]",
   },
   unknown: {
     label: "?",
-    className: "bg-zinc-100 text-zinc-600 border-zinc-200",
+    className:
+      "bg-[rgb(var(--sf-panel)/0.06)] text-[rgb(var(--sf-muted))] border-[rgb(var(--sf-border)/0.12)]",
   },
 }
 
@@ -38,7 +39,7 @@ const CONFIG: Record<Marketplace, { label: string; className: string }> = {
  */
 export function MarketplaceBadge({ marketplace, size = "sm" }: MarketplaceBadgeProps) {
   const config = CONFIG[marketplace] ?? CONFIG.unknown
-  const sizeClass = size === "sm" ? "text-xs px-1.5 py-0.5" : "text-sm px-2 py-1"
+  const sizeClass = size === "sm" ? "text-[10px] px-1.5 py-0.5" : "text-xs px-2 py-1"
 
   return (
     <span

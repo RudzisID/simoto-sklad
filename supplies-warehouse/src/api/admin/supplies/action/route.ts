@@ -11,6 +11,7 @@
 
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { getConfiguredTenantId } from "../../../../lib/tenant-context"
+import { requireUserId } from "../../../utils/require-user"
 
 type ActionType = "demand" | "payment" | "return" | "cancel"
 
@@ -18,12 +19,8 @@ export async function POST(req: MedusaRequest, res: MedusaResponse): Promise<voi
   const tenantId = getConfiguredTenantId()
   const service = req.scope.resolve("suppliesWarehouse") as any
 
-  const authContext = (req as any).auth_context as { actor_id?: string } | undefined
-  const userId = authContext?.actor_id
-  if (!userId) {
-    res.status(401).json({ message: "Не удалось определить пользователя" })
-    return
-  }
+  const userId = requireUserId(req, res)
+  if (!userId) return
 
   const body = (req.body ?? {}) as {
     order_id?: string

@@ -2068,6 +2068,36 @@ button:disabled {
   background: rgba(var(--sf-panel) / 0.03);
 }
 
+/* Кликабельные строки статистики: раскрывают список отправлений */
+.stat-row-clickable {
+  cursor: pointer;
+  user-select: none;
+}
+
+.stat-row-clickable .stat-toggle {
+  color: var(--text-muted);
+}
+
+.stat-details {
+  margin: 4px 0 8px;
+}
+
+.stat-details-caption {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+  line-height: 1.3;
+}
+
+.stat-details .comparison-table {
+  font-size: 0.72rem;
+}
+
+.stat-jump {
+  color: var(--accent, #4a9eff);
+  text-decoration: underline;
+}
+
 .stat-row .stat-label {
   flex: 0 0 auto;
   white-space: nowrap;

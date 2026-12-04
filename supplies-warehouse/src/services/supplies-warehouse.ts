@@ -381,6 +381,8 @@ export class SuppliesWarehouseService extends MedusaService({
       ms_order_moment: order.moment ?? null,
       shipment_number: shipmentNum,
       marketplace,
+      store_id: order.store?.id ?? null,
+      store_name: order.store?.name ?? null,
       order_sum: finance.sum,
       paid_sum: finance.paid_sum,
       shipped_sum: finance.shipped_sum,
@@ -967,10 +969,35 @@ export class SuppliesWarehouseService extends MedusaService({
     const conditions: Record<string, unknown> = { tenant_id: tenantId }
     if (filters.status) conditions.status = filters.status
     if (filters.marketplace) conditions.marketplace = filters.marketplace
+    if (filters.storeId) conditions.store_id = filters.storeId
     if (filters.dateFrom) conditions.ms_order_moment = { $gte: new Date(filters.dateFrom) }
     if (filters.dateTo) conditions.ms_order_moment = { ...((conditions.ms_order_moment as any) || {}), $lte: new Date(filters.dateTo) }
 
-    return this.listSuppliesOrders(conditions)
+    const rows = await this.listSuppliesOrders(conditions)
+
+    // Новые заказы сверху (по дате заказа в МС)
+    return rows.sort((a: any, b: any) => {
+      const timeA = a.ms_order_moment ? new Date(a.ms_order_moment).getTime() : 0
+      const timeB = b.ms_order_moment ? new Date(b.ms_order_moment).getTime() : 0
+      return timeB - timeA
+    })
+  }
+
+  /**
+   * Список складов МойСклад (для фильтра).
+   *
+   * @param tenantId — ID тенанта.
+   * @returns Массив { id, name, href }.
+   */
+  async getStores(tenantId: string): Promise<Array<{ id: string; name: string; href: string }>> {
+    const token = await this.getScanToken(tenantId)
+    const ms = new MsHttp(token)
+    const stores = await ms.listStores()
+    return stores.map((store: any) => ({
+      id: store.id,
+      name: store.name,
+      href: store.meta?.href ?? "",
+    }))
   }
 
   /**
@@ -1051,9 +1078,9 @@ export class SuppliesWarehouseService extends MedusaService({
       article: r.assortment?.article ?? r.article ?? null,
       stock: r.stock ?? r.quantity ?? 0,
       reserve: r.reserve ?? 0,
-      inTransit: r.inTransit ?? 0,
+      in_transit: r.inTransit ?? 0,
       price: r.price ? (typeof r.price === "object" ? r.price.value : r.price) / 100 : null,
-      salePrice: r.salePrice ? (typeof r.salePrice === "object" ? r.salePrice.value : r.salePrice) / 100 : null,
+      sale_price: r.salePrice ? (typeof r.salePrice === "object" ? r.salePrice.value : r.salePrice) / 100 : null,
     }))
   }
 
@@ -1099,14 +1126,23 @@ export class SuppliesWarehouseService extends MedusaService({
       const client = new WbClient(token)
       const dateFrom = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
       const orders = await client.fetchOrders(dateFrom)
-      await this.createWbCaches({
-        tenant_id: tenantId,
-        cache_type: "orders",
-        cache_key: `orders:${new Date().toISOString().slice(0, 10)}`,
+      const [existingWb] = await this.listWbCaches({ tenant_id: tenantId, cache_type: "orders" })
+      const wbPayload = {
         data: orders,
         last_refreshed_at: new Date(),
         records_count: orders.length,
-      })
+        error_message: null,
+      }
+      if (existingWb) {
+        await this.updateWbCaches({ id: existingWb.id, ...wbPayload })
+      } else {
+        await this.createWbCaches({
+          tenant_id: tenantId,
+          cache_type: "orders",
+          cache_key: "orders",
+          ...wbPayload,
+        })
+      }
     }
 
     if (marketplace === "ozon" || marketplace === "all") {
@@ -1118,14 +1154,23 @@ export class SuppliesWarehouseService extends MedusaService({
       const client = new OzonClient(creds.clientId, creds.apiKey)
       const dateFrom = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
       const returns = await client.fetchReturns(dateFrom)
-      await this.createOzonCaches({
-        tenant_id: tenantId,
-        cache_type: "returns",
-        cache_key: `returns:${new Date().toISOString().slice(0, 10)}`,
+      const [existingOzon] = await this.listOzonCaches({ tenant_id: tenantId, cache_type: "returns" })
+      const ozonPayload = {
         data: returns,
         last_refreshed_at: new Date(),
         records_count: returns.length,
-      })
+        error_message: null,
+      }
+      if (existingOzon) {
+        await this.updateOzonCaches({ id: existingOzon.id, ...ozonPayload })
+      } else {
+        await this.createOzonCaches({
+          tenant_id: tenantId,
+          cache_type: "returns",
+          cache_key: "returns",
+          ...ozonPayload,
+        })
+      }
     }
   }
 

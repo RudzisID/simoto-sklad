@@ -233,7 +233,8 @@ import { encrypt, decrypt } from "../../../../modules/moysklad/utils/crypto"
 | 7 | `getOperation()` не содержит `payments` | `src/services/supplies-warehouse.ts` | ✅ заменён на `getDemand()` |
 | 8 | Нет нормализации `positions` | `src/utils/ms-http.ts` | ✅ `normalizeRows()` применён по всему сервису |
 | 9 | UUID статусов из `process.env` | `src/utils/decision-matrix.ts` | ✅ модель `StatusMapping` + `resolveStateHref()` + API |
-| 10 | React handlers — пустые TODO | `src/admin/routes/supplies/` | ⏳ следующий шаг |
+| 10 | React handlers — пустые TODO | `src/admin/routes/` | ✅ таблица + все handlers (scan/action/batch/refresh/check/export) |
+| 11 | API без проверки пользователя | все routes | ✅ `requireUserId()` (401 без auth_context) |
 
 **API routes (созданы):**
 - `GET  /admin/supplies` — список (фильтры)
@@ -245,3 +246,12 @@ import { encrypt, decrypt } from "../../../../modules/moysklad/utils/crypto"
 - `POST /admin/supplies/refresh` — обновление кэшей WB/Ozon
 - `GET/POST /admin/supplies/settings` — настройки (секреты шифруются)
 - `GET/POST /admin/supplies/status-mapping` — маппинг статусов + `?discover=1`
+- `POST /admin/supplies/check` — перепроверить один заказ по номеру отправления
+- `POST /admin/supplies/batch` — массовое действие (concurrency 3, 202 + polling)
+- `GET  /admin/supplies/stores` — склады МойСклад для фильтра
+
+**Admin UI (табличный вид, стиль Medusa):**
+- `/app/supplies` (`routes/supplies/page.tsx`) — таблица, фильтры, поиск, массовые операции, прогресс, модал деталей
+- `/app/warehouse` (`routes/warehouse/page.tsx`) — остатки, поиск OEM, малый остаток, экспорт CSV
+- `/app/supplies/settings` (`routes/supplies/settings/page.tsx`) — токены WB/Ozon (секреты не отдаются), TTL, активность + маппинг статусов МС (загрузка из МС кнопкой, сохранение в `supplies_status_mapping`)
+- Удалён канбан (`kanban-board/kanban-column/kanban-card`) — требование пользователя: только таблица

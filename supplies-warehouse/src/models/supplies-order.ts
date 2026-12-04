@@ -10,7 +10,7 @@
 import { model } from "@medusajs/framework/utils"
 
 /**
- * Статусы заказа (колонки канбана).
+ * Статусы заказа поставки.
  */
 export const SUPPLIES_ORDER_STATUS = {
   NEW: "new",
@@ -39,11 +39,16 @@ const SuppliesOrder = model.define("supplies_order", {
   // === Извлечённые данные ===
   shipment_number: model.text().searchable(),
   marketplace: model.text(), // "wb" | "ozon" | "unknown"
+
+  // === Склад отгрузки ===
+  store_id: model.text().nullable(),
+  store_name: model.text().nullable(),
+
   order_sum: model.number().default(0), // рубли
   paid_sum: model.number().default(0), // рубли
   shipped_sum: model.number().default(0), // рубли
 
-  // === Статус (колонка канбана) ===
+  // === Статус заказа ===
   status: model.text().default(SUPPLIES_ORDER_STATUS.NEW),
   lifecycle_status: model.text().nullable(), // имя статуса из МС
 

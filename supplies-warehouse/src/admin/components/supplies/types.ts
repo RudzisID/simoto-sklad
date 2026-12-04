@@ -36,6 +36,8 @@ export interface SuppliesOrder {
   ms_order_moment: string | null
   shipment_number: string
   marketplace: Marketplace
+  store_id: string | null
+  store_name: string | null
   order_sum: number
   paid_sum: number
   shipped_sum: number

@@ -1007,6 +1007,16 @@ async function checkNumbers() {
                 saveScanStateSilent()
               }
 
+              // Не найденные при сканировании перепроверяем сразу после завершения:
+              // заказ мог появиться в МС позже или не совпасть по номеру с первого раза.
+              const retry = await refreshNotFoundOrders({ silent: true })
+              if (retry.updated > 0) saveScanStateSilent()
+              if (retry.total > 0) {
+                showStatus(
+                  `Готово: ${ordersData.length} · не найденные: обновлено ${retry.updated} из ${retry.total}`
+                )
+              }
+
               // Показываем результаты сканирования в блоке "После действий"
               const totalNumbers = numbers.length
               const errors = data.errors || 0
@@ -1827,6 +1837,12 @@ function updateFilterIndicator() {
 let ozonDuplicatesCache = new Map()
 
 /**
+ * Раскрытые блоки деталей в «Текущем состоянии»: дубли и требующие проверки.
+ * Счётчик без списка не даёт понять, какие именно заказы имеются в виду.
+ */
+let statsDetailsExpanded = { duplicates: false, review: false }
+
+/**
  * Находит дубли внутри одной группы отправлений Ozon (общий ozonOrderId).
  *
  * Ozon может разбить один заказ на несколько отправлений. Если в МойСклад
@@ -1933,6 +1949,11 @@ function getReviewReason(order) {
   if (statusName.includes('Ошибка') || lastAction.includes('_error')) {
     return 'Ошибка проверки — обновите строку ⟳ или проверьте в МС'
   }
+  // Заказ есть на маркете, но в МС не найден: это не «нулевая сумма»,
+  // а отсутствующий документ — причину надо называть прямо.
+  if (order.status === 'not_found' || statusName === 'Не найден') {
+    return 'Есть на маркете, но не найден в МС — проверьте номер или обновите ⟳'
+  }
   if (sum <= 0) return 'Нулевая сумма заказа'
   if (returnSum > sum + 0.01) return 'Возврат больше суммы заказа'
   if (paid > 0 && !order.hasDemand && !order.isCancelled) {
@@ -2007,8 +2028,8 @@ function buildOrderRowNodes(order, actualIndex) {
   if (dupInfo) tr.classList.add('row-duplicate')
   const dupBadge = dupInfo
     ? `<span class="duplicate-badge" title="${esc(
-        `Дубль: в заказе ${fmtSum(dupInfo.actual)}, должно быть ${fmtSum(dupInfo.expected)}. Лишнее ${fmtSum(dupInfo.excess)}` +
-        (dupInfo.duplicatesOf.length ? ` — дублирует ${dupInfo.duplicatesOf.join(', ')}` : '') +
+        `Ozon разбил заказ на отправления, но в МС позиции остались в одном заказе: в нём ${fmtSum(dupInfo.actual)}, должно быть ${fmtSum(dupInfo.expected)}. Лишнее ${fmtSum(dupInfo.excess)}` +
+        (dupInfo.duplicatesOf.length ? ` — записаны товары отправления ${dupInfo.duplicatesOf.join(', ')}` : '') +
         '. Исправить в МойСклад.'
       )}">⧉</span>`
     : ''
@@ -2848,6 +2869,98 @@ function jumpToOrderRow(shipmentNum) {
 }
 
 /**
+ * Переключает раскрытие деталей строки «Текущего состояния».
+ * Счётчик без списка не даёт понять, какие именно заказы имеются в виду.
+ *
+ * @param {'duplicates'|'review'} kind - Какой блок раскрыть
+ * @returns {void}
+ */
+function toggleStatsDetails(kind) {
+  if (!(kind in statsDetailsExpanded)) return
+  statsDetailsExpanded[kind] = !statsDetailsExpanded[kind]
+  renderCurrentStats(true)
+}
+
+/**
+ * Строит таблицу деталей под строкой статистики: конкретные отправления
+ * и причину, чтобы не искать их по всей таблице вручную.
+ *
+ * @param {'duplicates'|'review'} kind - Дубли в МС или требующие проверки
+ * @param {Array<Object>} list - Отфильтрованные заказы
+ * @returns {string} HTML блока деталей или ''
+ */
+function renderStatsDetails(kind, list) {
+  const orders = (list || []).filter((o) => o && o.enabled)
+  const money = (n) => {
+    const value = Number(n) || 0
+    return value ? value.toLocaleString('ru-RU') + ' ₽' : '-'
+  }
+  if (kind === 'duplicates') {
+    const rows = orders
+      .map((order) => ({ order, dup: getDuplicateInfo(order) }))
+      .filter((x) => x.dup)
+    if (rows.length === 0) return ''
+    let html =
+      '<div class="stat-details"><div class="stat-details-caption">Ozon разбил заказ на несколько отправлений, а в МС позиции остались в одном заказе — сумма задвоена. Исправьте в МойСклад.</div>'
+    html +=
+      '<table class="comparison-table"><thead><tr><th>Отправление</th><th>Заказ Ozon</th><th>В МС</th><th>Это отправление</th><th>Лишнее</th><th>Дублирует</th></tr></thead><tbody>'
+    for (const { order, dup } of rows) {
+      const jump = escapeHtml(order.shipmentNum)
+      html +=
+        `<tr><td><a href="#" class="stat-jump" data-jump-shipment="${jump}">${jump}</a></td>` +
+        `<td>${escapeHtml(String(order.ozonOrderId || '—'))}</td>` +
+        `<td>${money(dup.actual)}</td>` +
+        `<td>${money(dup.expected)}</td>` +
+        `<td class="value diff">${money(dup.excess)}</td>` +
+        `<td>${escapeHtml(dup.duplicatesOf.join(', ') || '—')}</td></tr>`
+    }
+    html += '</tbody></table></div>'
+    return html
+  }
+
+  const rows = orders
+    .map((order) => ({ order, reason: getReviewReason(order) }))
+    .filter((x) => x.reason)
+  if (rows.length === 0) return ''
+  let html = '<div class="stat-details"><div class="stat-details-caption">Отправления, по которым данные МС расходятся с ожидаемыми. Обновите строку ⟳ или проверьте вручную.</div>'
+  html +=
+    '<table class="comparison-table"><thead><tr><th>Отправление</th><th>Заказ МС</th><th>Сумма</th><th>Статус</th><th>Причина</th></tr></thead><tbody>'
+  for (const { order, reason } of rows) {
+    const jump = escapeHtml(order.shipmentNum)
+    html +=
+      `<tr><td><a href="#" class="stat-jump" data-jump-shipment="${jump}">${jump}</a></td>` +
+      `<td>${escapeHtml(order.demandName || order.orderName || '—')}</td>` +
+      `<td>${money(Number(order.sum) || 0)}</td>` +
+      `<td>${escapeHtml(order.statusName || '—')}</td>` +
+      `<td>${escapeHtml(reason)}</td></tr>`
+  }
+  html += '</tbody></table></div>'
+  return html
+}
+
+/**
+ * Делегированный клик по «Текущему состоянию»: раскрытие деталей
+ * и переход к строке таблицы по клику на номер отправления.
+ *
+ * @returns {void}
+ */
+function initStatsDetailsClickHandler() {
+  const container = document.getElementById('statsOutput')
+  if (!container) return
+  container.addEventListener('click', function (e) {
+    const toggle = e.target.closest('[data-stats-toggle]')
+    if (toggle) {
+      toggleStatsDetails(toggle.dataset.statsToggle)
+      return
+    }
+    const link = e.target.closest('[data-jump-shipment]')
+    if (!link) return
+    e.preventDefault()
+    jumpToOrderRow(link.dataset.jumpShipment)
+  })
+}
+
+/**
  * Отображает текущую статистику (выполненные/оставшиеся действия)
  * в правой колонке, включая калькулятор сумм.
  * При force=true обновляет даже в realtime режиме.
@@ -2860,7 +2973,8 @@ function renderCurrentStats(force = false) {
   if (realtimeMode && !force) return
 
   try {
-    const stats = calculateStats(getFilteredData())
+    const filteredOrders = getFilteredData() || []
+    const stats = calculateStats(filteredOrders)
     const container = document.getElementById('statsOutput')
     if (!container) {
       return
@@ -2899,8 +3013,8 @@ function renderCurrentStats(force = false) {
             <div class="stat-row"><span class="stat-label">Оплачено:</span><span class="stat-value success">${stats.paymentCount || 0}</span><span class="stat-sum">${fmtSum(paymentSum)}</span></div>
             ${pendingSum > 0 ? `<div class="stat-row"><span class="stat-label">К оплате:</span><span class="stat-value">${pendingCount}</span><span class="stat-sum">${fmtSum(pendingSum)}</span></div>` : ''}
             ${overpaidSum > 0 ? `<div class="stat-row"><span class="stat-label">Возврат после оплаты:</span><span class="stat-value">${overpaidCount}</span><span class="stat-sum">${fmtSum(overpaidSum)}</span></div>` : ''}
-            ${reviewCount > 0 ? `<div class="stat-row"><span class="stat-label">⚠ Требует проверки:</span><span class="stat-value" style="color:var(--warning)">${reviewCount}</span><span class="stat-sum">${fmtSum(reviewSum)}</span></div>` : ''}
-            ${duplicateCount > 0 ? `<div class="stat-row"><span class="stat-label">⧉ Дубли в МС:</span><span class="stat-value" style="color:var(--error)">${duplicateCount}</span><span class="stat-sum">${fmtSum(duplicateSum)}</span></div>` : ''}
+            ${reviewCount > 0 ? `<div class="stat-row stat-row-clickable" data-stats-toggle="review" title="Показать отправления"><span class="stat-label">⚠ Требует проверки:</span><span class="stat-value" style="color:var(--warning)">${reviewCount}</span><span class="stat-sum">${fmtSum(reviewSum)} <span class="stat-toggle">${statsDetailsExpanded.review ? '▴' : '▾'}</span></span></div>${statsDetailsExpanded.review ? renderStatsDetails('review', filteredOrders) : ''}` : ''}
+            ${duplicateCount > 0 ? `<div class="stat-row stat-row-clickable" data-stats-toggle="duplicates" title="Показать отправления"><span class="stat-label">⧉ Дубли в МС:</span><span class="stat-value" style="color:var(--error)">${duplicateCount}</span><span class="stat-sum">${fmtSum(duplicateSum)} <span class="stat-toggle">${statsDetailsExpanded.duplicates ? '▴' : '▾'}</span></span></div>${statsDetailsExpanded.duplicates ? renderStatsDetails('duplicates', filteredOrders) : ''}` : ''}
             <div class="stat-row"><span class="stat-label">Возвраты:</span><span class="stat-value">${stats.returnCount || 0}</span><span class="stat-sum">${fmtSum(returnSum)}</span></div>
             <div class="stat-row"><span class="stat-label">Отмены:</span><span class="stat-value">${stats.cancelledCount || 0}</span><span class="stat-sum">${fmtSum(cancelledSum)}</span></div>
             <div class="stat-row"><span class="stat-label">Ошибок:</span><span class="stat-value error">${stats.errorCount || 0}</span><span class="stat-sum">${fmtSum(errorSum)}</span></div>
@@ -4410,6 +4524,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Инициализируем обработчик кликов для блока расхождений
   initMismatchClickHandler()
 
+  // Раскрытие деталей в «Текущем состоянии» (дубли, требует проверки)
+  initStatsDetailsClickHandler()
+
   // Делегированный клик по дням календаря (чтобы не откреплялся при innerHTML)
   const drpDays = document.getElementById('drpDays')
   if (drpDays) {
@@ -5507,14 +5624,80 @@ function createSuppliesRow(order) {
     return map[status.toLowerCase()] || status
 }
 
+  // Отображаем только номер заказа МС и номер маркета второй строкой
+  var orderName = order.orderName || '-'
+  var marketplaceNum = order.shipmentNum || ''
+  var descSub = marketplaceNum ? '<br><span style="font-size:0.85em;opacity:0.7">' + esc(marketplaceNum) + '</span>' : ''
+  var displayDesc = esc(orderName)
+
+  // Индекс для обработчика чекбокса
+  var supplyIdx = suppliesData.indexOf(order)
+  tr.innerHTML = `
+    <td><input type="checkbox" class="supply-checkbox" data-shipment="${esc(order.shipmentNum)}" data-index="${supplyIdx}" ${order.enabled !== false ? 'checked' : ''} onchange="toggleSupplyEnabled(${supplyIdx}, this)"></td>
+    <td>${esc(displayDesc)}${descSub}</td>
+    <td>${marketplaceIcon}</td>
+    <td>${esc(order.storeName || '—')}</td>
+    <td>${fmtSum(order.sum)}</td>
+    <td class="date-cell">${formatDate(order.orderMoment)}</td>
+    <td>${order.hasDemand ? esc(order.demandName || 'Есть') : '<span class="status-no">—</span>'}</td>
+    <td>${esc(getSuppliesStatusText(order))}</td>
+    <td class="rec-cell" title="${esc(order.recommendation)}">${esc(order.recommendation)}</td>
+    <td class="action-cell">${actionsHtml}</td>
+  `
+  return tr
+}
+
+/**
+ * Возвращает читаемый статус заказа поставки для отображения в таблице.
+ *
+ * Согласован с decision matrix в lib/supplies.js:
+ *   - Отменён → всегда "Отменён", рекомендация укажет действие
+ *   - Доставлен + demand = "Принят" (поставка уже создана в МС)
+ *   - Доставлен + нет demand = "Доставлен" (ждёт оформления отгрузки)
+ *   - Возврат → "Возврат"
+ *   - Есть demand + не отменён/не возврат → "Принят"
+ *   - Найден, но без статуса → "В обработке"
+ *   - Не найден → "Не найден"
+ *
+ * @param {Object} order - Объект поставки
+ * @returns {string} Текст статуса
+ */
+function getSuppliesStatusText(order) {
+  // Отменён на маркете
+  if (order.marketplaceIsCancelled) return 'Отменён'
+
+  // Возврат (выше приоритет, чем "Доставлен")
+  if (order.marketplaceIsReturn) return 'Возврат'
+
+  // Доставлен/реализован на маркете
+  if (order.marketplaceIsDelivered) {
+    if (order.hasDemand) return 'Принят'
+    return 'Доставлен'
+  }
+
+  // Найден в кэше маркета — если уже есть demand, считаем принятым
+  if (order.marketplaceFound) {
+    if (order.hasDemand) return 'Принят'
+    return 'В обработке'
+  }
+
+  // Заказ не найден в кэшах маркета, но demand есть
+  if (order.hasDemand) return 'Принят'
+
+  // Не найден в кэшах маркета
+  return 'Не найден'
+}
+
 /**
  * Повторно ищет в МойСклад все заказы со статусом «Не найден».
  * Обновляет строки в таблице и пересчитывает статистику.
  *
  * @async
- * @returns {Promise<void>}
+ * @param {{silent?: boolean}} [options] - silent: без промежуточных сообщений (авто-перепроверка после скана)
+ * @returns {Promise<{updated: number, total: number}>} Сколько обновлено из скольких
  */
-async function refreshNotFoundOrders() {
+async function refreshNotFoundOrders(options = {}) {
+  const silent = Boolean(options.silent)
   const notFound = []
   ordersData.forEach((o, i) => {
     if (o.enabled && (o.statusName === 'Не найден' || o.status === 'not_found')) {
@@ -5523,19 +5706,19 @@ async function refreshNotFoundOrders() {
   })
 
   if (notFound.length === 0) {
-    showStatus('Нет заказов для обновления')
-    return
+    if (!silent) showStatus('Нет заказов для обновления')
+    return { updated: 0, total: 0 }
   }
 
   const token = loadToken()
   if (!token) {
-    showStatus('Ошибка: не задан токен МойСклад')
-    return
+    if (!silent) showStatus('Ошибка: не задан токен МойСклад')
+    return { updated: 0, total: notFound.length }
   }
 
   let updated = 0
   const total = notFound.length
-  showStatus(`Обновление 0/${total}...`)
+  if (!silent) showStatus(`Обновление 0/${total}...`)
 
   for (const item of notFound) {
     try {
@@ -5561,77 +5744,14 @@ async function refreshNotFoundOrders() {
       // Оставляем как «Не найден»
     }
 
-    showStatus(`Обновление ${updated}/${total}...`)
+    if (!silent) showStatus(`Обновление ${updated}/${total}...`)
   }
 
   realtimeMode = false
   updateTotals()
   renderCurrentStats(true)
-  showStatus(`✅ Обновлено ${updated} из ${total}`)
-}
-
-/**
-   * Возвращает читаемый статус заказа поставки для отображения в таблице.
-   *
-   * Согласован с decision matrix в lib/supplies.js:
-   *   - Отменён → всегда "Отменён", рекомендация укажет действие
-   *   - Доставлен + demand = "Принят" (поставка уже создана в МС)
-   *   - Доставлен + нет demand = "Доставлен" (ждёт оформления отгрузки)
-   *   - Возврат → "Возврат"
-   *   - Есть demand + не отменён/не возврат → "Принят"
-   *   - Найден, но без статуса → "В обработке"
-   *   - Не найден → "Не найден"
-   *
-   * @param {Object} order - Объект поставки
-   * @returns {string} Текст статуса
-   */
-  function getSuppliesStatusText(order) {
-    // Отменён на маркете
-    if (order.marketplaceIsCancelled) return 'Отменён'
-
-    // Возврат (выше приоритет, чем "Доставлен")
-    if (order.marketplaceIsReturn) return 'Возврат'
-
-    // Доставлен/реализован на маркете
-    if (order.marketplaceIsDelivered) {
-      if (order.hasDemand) return 'Принят'
-      return 'Доставлен'
-    }
-
-    // Найден в кэше маркета — если уже есть demand, считаем принятым
-    if (order.marketplaceFound) {
-      if (order.hasDemand) return 'Принят'
-      return 'В обработке'
-    }
-
-    // Заказ не найден в кэшах маркета, но demand есть
-    if (order.hasDemand) return 'Принят'
-
-    // Не найден в кэшах маркета
-    return 'Не найден'
-  }
-
-  // Отображаем только номер заказа МС и номер маркета второй строкой
-  var orderName = order.orderName || '-'
-  var marketplaceNum = order.shipmentNum || ''
-  var descSub = marketplaceNum ? '<br><span style="font-size:0.85em;opacity:0.7">' + esc(marketplaceNum) + '</span>' : ''
-  var displayDesc = esc(orderName)
-
-  // Индекс для обработчика чекбокса
-  var supplyIdx = suppliesData.indexOf(order)
-  tr.innerHTML = `
-    <td><input type="checkbox" class="supply-checkbox" data-shipment="${esc(order.shipmentNum)}" data-index="${supplyIdx}" ${order.enabled !== false ? 'checked' : ''} onchange="toggleSupplyEnabled(${supplyIdx}, this)"></td>
-    <td>${esc(displayDesc)}${descSub}</td>
-    <td>${marketplaceIcon}</td>
-    <td>${esc(order.storeName || '—')}</td>
-    <td>${fmtSum(order.sum)}</td>
-    <td class="date-cell">${formatDate(order.orderMoment)}</td>
-    <td>${order.hasDemand ? esc(order.demandName || 'Есть') : '<span class="status-no">—</span>'}</td>
-    <td>${esc(getSuppliesStatusText(order))}</td>
-    <td class="rec-cell" title="${esc(order.recommendation)}">${esc(order.recommendation)}</td>
-    <td class="action-cell">${actionsHtml}</td>
-  `
-  return tr
+  if (!silent) showStatus(`✅ Обновлено ${updated} из ${total}`)
+  return { updated, total }
 }
 
 /**
@@ -6706,18 +6826,92 @@ async function parseMarketplaceReportFile(file, marketplace) {
  *
  * v1 (до августа 2026): строка 0 = заголовок (~25 колонок A–Y), данные со строки 1.
  * v2 (с августа 2026):  строка 0 = период, строка 1 = заголовок (~16 колонок A–P), данные со строки 2.
+ * v3 (с октября 2026): как v2, но в заголовке есть «Количество» и «Предельная цена», а суммы позиций — в P.
  *
  * @param {Array<Array<string|number>>} rows - Массив строк из XLSX
- * @returns {1|2} Версия формата
+ * @returns {1|2|3} Версия формата
  */
 function detectReportVersion(rows) {
-  // v2: первая строка — период (короткая), вторая — заголовок (~16 колонок)
-  // v1: первая строка — заголовок (~25 колонок), вторая — данные
-  // Определяем по числу колонок во второй строке (rows[1])
-  if (rows.length >= 2 && rows[1] && rows[1].length <= 18) {
+  // v3: отличаем по новым названиям колонок, общим с v2 «ID начисления» и «Сумма итого» недостаточно.
+  for (let i = 0; i < Math.min(rows.length, 3); i++) {
+    if (reportIsV3Header(rows[i])) return 3
+  }
+  const first = rows[0] || []
+  if (first.some(cell => reportHeaderMatch(cell, 'Операция')) && first.some(cell => reportHeaderMatch(cell, 'Номер'))) return 1
+  const second = rows[1] || []
+  if (second.some(cell => reportHeaderMatch(cell, 'Тип начисления') || reportHeaderMatch(cell, 'Группа услуг'))) {
     return 2 // v2: вторая строка — заголовок из ≤18 колонок (A–P = 16)
   }
+  if (reportHeaderMatch(second[1], 'Доставка покупателю') || reportHeaderMatch(second[1], 'Выручка')) return 1
+  if (rows.length >= 2 && second.length <= 18) return 2
   return 1 // v1: вторая строка — данные из ~25 колонок
+}
+
+/**
+ * Узнаёт v3 по сочетанию новых заголовков, не общих с v2.
+ * @param {Array<string|number>|undefined} row - Строка возможного заголовка.
+ * @returns {boolean} True, если строка содержит набор колонок v3.
+ */
+function reportIsV3Header(row) {
+  const cells = row || []
+  return cells.some(cell => reportHeaderMatch(cell, 'Количество')) &&
+    cells.some(cell => reportHeaderMatch(cell, 'Предельная цена')) &&
+    cells.some(cell => reportHeaderStartsWith(cell, 'Сумма итого'))
+}
+
+/**
+ * Совпадает ли ячейка заголовка с названием колонки с учётом поломанной кириллицы.
+ * Нормализуются обе стороны, чтобы смешанный «ID начисления» тоже совпадал.
+ * @param {*} cell - Ячейка заголовка
+ * @param {string} name - Ожидаемое название колонки
+ * @returns {boolean}
+ */
+function reportHeaderMatch(cell, name) {
+  const raw = String(cell == null ? '' : cell).trim()
+  return raw === name || fixCyrillicEncoding(raw).trim() === fixCyrillicEncoding(name).trim()
+}
+
+/**
+ * Начинается ли ячейка заголовка с указанного префикса (с учётом битой кириллицы).
+ * @param {*} cell - Ячейка заголовка
+ * @param {string} prefix - Ожидаемый префикс
+ * @returns {boolean}
+ */
+function reportHeaderStartsWith(cell, prefix) {
+  const raw = String(cell == null ? '' : cell).trim()
+  return raw.startsWith(prefix) || fixCyrillicEncoding(raw).trim().startsWith(prefix)
+}
+
+/**
+ * Индекс строки заголовка для версии формата.
+ * @param {Array<Array<string|number>>} rows - Массив строк из XLSX
+ * @param {1|2|3} version - Версия формата
+ * @returns {number} Индекс строки заголовка
+ */
+function reportHeaderIndex(rows, version) {
+  if (version === 1) return 0
+  if (version === 2) return 1
+  for (let i = 0; i < Math.min(rows.length, 3); i++) {
+    if (reportIsV3Header(rows[i])) return i
+  }
+  return 1
+}
+
+/**
+ * Колонки v3 по названиям из заголовка, чтобы перестановка столбцов Ozon не ломала разбор.
+ * @param {Array<string|number>} header - Строка заголовка
+ * @returns {{key: number, group: number, platform: number, scheme: number, sum: number}} Индексы колонок
+ */
+function reportV3Columns(header) {
+  const cells = header || []
+  const find = (...names) => cells.findIndex(cell => names.some(name => reportHeaderMatch(cell, name)))
+  return {
+    key: find('ID начисления', 'Номер'),
+    group: find('Группа услуг'),
+    platform: find('Платформа продажи', 'Площадка'),
+    scheme: find('Схема работы', 'Схема'),
+    sum: cells.findIndex(cell => reportHeaderStartsWith(cell, 'Сумма итого'))
+  }
 }
 
 /**
@@ -6726,7 +6920,7 @@ function detectReportVersion(rows) {
  *
  * @async
  * @param {File} file - XLSX-файл отчёта Ozon
- * @returns {Promise<1|2>} Версия формата
+ * @returns {Promise<1|2|3>} Версия формата
  */
 async function detectReportVersionFromFile(file) {
   try {
@@ -6867,12 +7061,13 @@ function mergeReportMaps(reports) {
 
 /**
  * Строит map отчёта Ozon по номеру заказа.
- * Поддерживает два формата:
+ * Поддерживает три формата:
  *   v1 (до августа 2026):  B=операция, E=склад, C=№заказа, J=сумма
  *   v2 (с августа 2026):   D=операция, C=группа, K=площадка, L=схема, A=№заказа, I=цена × H=кол-во = сумма
+ *   v3 (с октября 2026):   C=группа «Продажи», K=площадка, L=схема, A=№заказа, P=«Сумма итого, руб.»
  *
  * @param {Array<Array<string|number>>} rows - Массив строк из XLSX (header: 1)
- * @param {1|2} [version] - Версия формата. Если не указана — автоопределение.
+ * @param {1|2|3} [version] - Версия формата. Если не указана — автоопределение.
  * @returns {{ map: Object<string, {jTotal: number, jPos: number, rows: Array}>, orderNumbers: string[], fboOrderNumbers: string[], totalJ: number, totalJPos: number, rowsCount: number, version: number }}
  */
 function buildReportMap(rows, version) {
@@ -6884,13 +7079,51 @@ function buildReportMap(rows, version) {
   let totalJPos = 0
   let rowsCount = 0
 
-  let dataStart = 1 // индекс первой строки данных (v1: 1, v2: 2)
-  if (ver === 2) dataStart = 2
+  const headerIndex = reportHeaderIndex(rows, ver)
+  const dataStart = headerIndex + 1 // v1: 1, v2: 2, v3: заголовок может съехать
+  const v3Columns = ver === 3 ? reportV3Columns(rows[headerIndex]) : null
+  if (v3Columns && Object.values(v3Columns).some(index => index < 0)) {
+    return { map, orderNumbers, fboOrderNumbers, totalJ, totalJPos, rowsCount, version: ver }
+  }
 
   for (let i = dataStart; i < rows.length; i++) {
     const row = rows[i]
 
-    if (ver === 1) {
+    if (ver === 3) {
+      // ── v3: C=группа "Продажи", K=площадка "Ozon", L=схема, A=№заказа, P=«Сумма итого, руб.» ──
+      if (!reportHeaderMatch(row[v3Columns.group], 'Продажи')) continue
+
+      const platform = String(row[v3Columns.platform] || '').toLowerCase()
+      if (platform && !platform.includes('ozon')) continue
+
+      const scheme = String(row[v3Columns.scheme] || '').toLowerCase()
+      const rawKey = cleanOrderKey(row[v3Columns.key])
+
+      // FBO: собираем отдельно
+      if (scheme === 'fbo') {
+        if (rawKey && !fboOrderNumbers.includes(rawKey)) {
+          fboOrderNumbers.push(rawKey)
+        }
+        continue
+      }
+
+      // FBS: участвует в сравнении. Строка «Сумма итого» уже равна цене продажи позиции.
+      if (!scheme.includes('fbs')) continue
+      const jVal = Math.round(parseReportSum(row[v3Columns.sum]) * 100) / 100
+      if (jVal === 0) continue
+      if (!rawKey) continue
+
+      if (!map[rawKey]) {
+        map[rawKey] = { jTotal: 0, jPos: 0, rows: [] }
+        orderNumbers.push(rawKey)
+      }
+      map[rawKey].jTotal += jVal
+      if (jVal > 0) map[rawKey].jPos += jVal
+      map[rawKey].rows.push(row)
+      totalJ += jVal
+      if (jVal > 0) totalJPos += jVal
+      rowsCount++
+    } else if (ver === 1) {
       // ── v1: B=операция "Доставка покупателю", E=склад FBS/FBO, C=номер заказа, J=сумма ──
       if (fixCyrillicEncoding(row[1]) !== 'Доставка покупателю') continue
 
@@ -7018,11 +7251,12 @@ async function loadSelectedReport() {
     // Собираем отладочную информацию
     const debugLines = []
     if (rows.length > 0) {
-      debugLines.push('Формат: v' + version + ' (' + (version === 1 ? 'до августа 2026' : 'с августа 2026') + ')')
-      debugLines.push('Колонок в заголовке: ' + (rows[version === 1 ? 0 : 1] ? rows[version === 1 ? 0 : 1].length : '?'))
+      debugLines.push('Формат: v' + version + ' (' + (version === 1 ? 'до августа 2026' : version === 2 ? 'с августа 2026' : 'с октября 2026') + ')')
+      const headerRow = rows[reportHeaderIndex(rows, version)]
+      debugLines.push('Колонок в заголовке: ' + (headerRow ? headerRow.length : '?'))
       debugLines.push('Всего строк: ' + rows.length)
       // Показываем первые строки данных
-      const dataStart = version === 1 ? 1 : 2
+      const dataStart = reportHeaderIndex(rows, version) + 1
       const maxSample = Math.min(dataStart + 4, rows.length)
       for (let ri = dataStart; ri < maxSample; ri++) {
         const r = rows[ri]
@@ -7034,6 +7268,15 @@ async function loadSelectedReport() {
             ' | E=' + JSON.stringify(r[4]) +
             ' | C=' + JSON.stringify(r[2]) +
             ' | J=' + JSON.stringify(r[9])
+          )
+        } else if (version === 3) {
+          const columns = reportV3Columns(headerRow)
+          debugLines.push(
+            'Строка ' + (ri + 1) + ': C=' + JSON.stringify(fixCyrillicEncoding(String(r[columns.group] == null ? '' : r[columns.group]))) +
+            ' | K=' + JSON.stringify(r[columns.platform]) +
+            ' | L=' + JSON.stringify(r[columns.scheme]) +
+            ' | A=' + JSON.stringify(r[columns.key]) +
+            ' | P=' + JSON.stringify(r[columns.sum])
           )
         } else {
           debugLines.push(
@@ -7062,6 +7305,12 @@ async function loadSelectedReport() {
       '  K = "Ozon"\n' +
       '  L = "FBS"\n' +
       '  P = сумма итого\n\n' +
+      'Ожидаемые колонки для v3 (с октября 2026):\n' +
+      '  C = "Продажи"\n' +
+      '  K = "Ozon"\n' +
+      '  L = "FBS"\n' +
+      '  A = ID начисления\n' +
+      '  P = «Сумма итого, руб.»\n\n' +
       '--- Отладка ---\n' +
       debugLines.join('\n'),
       'Нет данных для сравнения'

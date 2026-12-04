@@ -39,6 +39,22 @@ export function useKanbanOrders(filters: KanbanFilters = {}) {
 }
 
 /**
+ * Получить склады МойСклад для фильтра.
+ */
+export function useStores() {
+  return useQuery({
+    queryKey: ["supplies-stores"],
+    queryFn: async (): Promise<Array<{ id: string; name: string }>> => {
+      const response = await fetch(`${API_BASE}/stores`, { credentials: "include" })
+      if (!response.ok) return []
+      const data = await response.json()
+      return data.stores ?? []
+    },
+    staleTime: 5 * 60 * 1000,
+  })
+}
+
+/**
  * Получить прогресс сканирования.
  */
 export function useScanProgress(enabled: boolean) {

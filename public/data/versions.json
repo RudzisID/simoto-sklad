@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.11.1",
+    "date": "2026-12-04",
+    "changes": [
+      "29 files changed, 1220 insertions(+), 795 deletions(-)"
+    ]
+  },
+  {
     "version": "1.11.0",
     "date": "2026-10-29",
     "changes": [
@@ -235,13 +242,6 @@
     "date": "2026-06-18",
     "changes": [
       "4 files changed, 314 insertions(+), 191 deletions(-)"
-    ]
-  },
-  {
-    "version": "1.8.16",
-    "date": "2026-06-18",
-    "changes": [
-      "Автоматическое обновление"
     ]
   }
 ]
